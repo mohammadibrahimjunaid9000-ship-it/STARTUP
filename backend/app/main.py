@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.db import get_supabase_client
-from app.routers import questions
+from app.routers import analytics, bookmarks, questions
 
 EXAMS: tuple[str, ...] = (
     "TG_EAMCET",
@@ -29,6 +29,8 @@ app.add_middleware(
 )
 
 app.include_router(questions.router, prefix="/api")
+app.include_router(bookmarks.router, prefix="/api")
+app.include_router(analytics.router, prefix="/api")
 
 
 @app.get("/health")

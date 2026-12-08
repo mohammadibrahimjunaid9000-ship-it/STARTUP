@@ -75,6 +75,15 @@ class GradeBatchRequest(BaseModel):
 
     exam: str
     items: list[GradeItemRequest] = Field(default_factory=list)
+    student_id: str | None = None
+    org_id: str | None = None
+    batch_id: str | None = None
+    mode: str = "practice"
+    year: int | None = None
+    shift: str | None = None
+    subject: str | None = None
+    chapter: str | None = None
+    duration_seconds: int | None = None
 
 
 class GradeItemResult(BaseModel):
@@ -97,4 +106,71 @@ class GradeBatchResponse(BaseModel):
     correct: int
     incorrect: int
     total_score: float
+    attempt_id: str | None = None
     results: list[GradeItemResult]
+
+
+class BookmarkToggleRequest(BaseModel):
+    """Request payload to add or remove a question bookmark."""
+
+    student_id: str = Field(..., min_length=1)
+    question_id: str = Field(..., min_length=1)
+    exam: str = Field(..., min_length=1)
+    note: str | None = None
+    org_id: str | None = None
+
+
+class BookmarkToggleResponse(BaseModel):
+    """Result of toggling a question bookmark."""
+
+    bookmarked: bool
+    question_id: str
+    bookmark_id: str | None = None
+
+
+class BookmarkItem(BaseModel):
+    """Saved bookmark enriched with public question metadata."""
+
+    id: str
+    student_id: str
+    org_id: str | None = None
+    question_id: str
+    exam: str
+    note: str | None = None
+    created_at: str
+    question: QuestionPublic | None = None
+
+
+class BookmarkListResponse(BaseModel):
+    """List of bookmarks for a student."""
+
+    total: int
+    items: list[BookmarkItem]
+
+
+class ChapterAnalyticsItem(BaseModel):
+    """Aggregated performance metrics for a single (exam, subject, chapter) tuple."""
+
+    exam: str
+    subject: str
+    chapter: str
+    attempted: int
+    correct: int
+    incorrect: int
+    accuracy_pct: float
+    net_score: float
+
+
+class AnalyticsResponse(BaseModel):
+    """Post-test analytics summary, chapter breakdown, mistakes, and remarks."""
+
+    student_id: str
+    exam: str | None = None
+    total_attempts: int
+    total_questions_attempted: int
+    overall_accuracy_pct: float
+    total_score: float
+    avg_time_per_question_sec: float
+    chapter_breakdown: list[ChapterAnalyticsItem]
+    wrong_question_ids: list[str]
+    remarks: list[str]

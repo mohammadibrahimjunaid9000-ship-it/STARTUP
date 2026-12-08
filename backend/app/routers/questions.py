@@ -1,7 +1,9 @@
 """Endpoints for exam filters, questions, hints, and server-side grading."""
 
 from collections import defaultdict
+import logging
 import math
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -19,10 +21,37 @@ from app.schemas import (
 )
 
 router = APIRouter(tags=["questions"])
+logger = logging.getLogger(__name__)
 
 PRACTICE_BANK_SHIFT = "Chapterwise Practice Bank"
 EAMCET_EXAMS = {"TG_EAMCET", "AP_EAMCET"}
 PAGE_SIZE = 1000
+
+
+def coerce_question_id(question_id: str) -> int | str:
+    """Cast numeric question_id strings to int for typed .eq/.in_ queries against public.questions.id."""
+    cleaned = question_id.strip()
+    if cleaned.isdigit():
+        return int(cleaned)
+    return cleaned
+
+
+def row_to_question_public(row: dict[str, Any]) -> QuestionPublic:
+    """Map a public.questions row to QuestionPublic without exposing correct_option."""
+    return QuestionPublic(
+        id=str(row["id"]),
+        exam=row["exam"],
+        year=row.get("year"),
+        shift=row.get("shift"),
+        subject=row["subject"],
+        chapter=row["chapter"],
+        topic=row.get("topic"),
+        question_type=row["question_type"],
+        question_latex=row["question_latex"],
+        options_json=row.get("options_json"),
+        has_hint=bool(row.get("hint")),
+        has_video=bool(row.get("video_url")),
+    )
 
 
 def _marking_scheme(exam: str) -> tuple[float, float]:
@@ -172,23 +201,7 @@ def list_questions(
             .execute()
         )
 
-        items = [
-            QuestionPublic(
-                id=str(row["id"]),
-                exam=row["exam"],
-                year=row.get("year"),
-                shift=row.get("shift"),
-                subject=row["subject"],
-                chapter=row["chapter"],
-                topic=row.get("topic"),
-                question_type=row["question_type"],
-                question_latex=row["question_latex"],
-                options_json=row.get("options_json"),
-                has_hint=bool(row.get("hint")),
-                has_video=bool(row.get("video_url")),
-            )
-            for row in (res.data or [])
-        ]
+        items = [row_to_question_public(row) for row in (res.data or [])]
 
         return PaginatedQuestionsResponse(
             total=res.count or 0,
@@ -213,7 +226,7 @@ def get_question_hint(question_id: str) -> QuestionHintResponse:
         res = (
             client.table("questions")
             .select("id, hint")
-            .eq("id", question_id)
+            .eq("id", coerce_question_id(question_id))
             .limit(1)
             .execute()
         )
@@ -251,17 +264,18 @@ def grade_submission(payload: GradeBatchRequest) -> GradeBatchResponse:
 
     try:
         client = get_supabase_client()
-        question_ids = list({item.question_id for item in payload.items})
+        raw_question_ids = list({item.question_id.strip() for item in payload.items})
+        typed_question_ids = [coerce_question_id(qid) for qid in raw_question_ids]
 
         res = (
             client.table("questions")
             .select("id, correct_option, hint, video_url")
-            .in_("id", question_ids)
+            .in_("id", typed_question_ids)
             .execute()
         )
         question_map = {str(row["id"]): row for row in (res.data or [])}
 
-        missing_ids = [qid for qid in question_ids if qid not in question_map]
+        missing_ids = [qid for qid in raw_question_ids if qid not in question_map]
         if missing_ids:
             raise HTTPException(
                 status_code=404,
@@ -276,7 +290,8 @@ def grade_submission(payload: GradeBatchRequest) -> GradeBatchResponse:
         results: list[GradeItemResult] = []
 
         for item in payload.items:
-            row = question_map[item.question_id]
+            qid = item.question_id.strip()
+            row = question_map[qid]
             correct_option = str(row.get("correct_option") or "")
             selected_trimmed = item.selected_option.strip()
 
@@ -296,7 +311,7 @@ def grade_submission(payload: GradeBatchRequest) -> GradeBatchResponse:
             total_score += marks_awarded
             results.append(
                 GradeItemResult(
-                    question_id=item.question_id,
+                    question_id=qid,
                     is_correct=is_correct,
                     selected_option=item.selected_option,
                     correct_option=correct_option,
@@ -306,12 +321,44 @@ def grade_submission(payload: GradeBatchRequest) -> GradeBatchResponse:
                 )
             )
 
+        attempt_id: str | None = None
+        student_id = (payload.student_id or "").strip()
+        if student_id:
+            try:
+                attempt_row = {
+                    "student_id": student_id,
+                    "org_id": payload.org_id,
+                    "batch_id": payload.batch_id,
+                    "exam": payload.exam,
+                    "mode": payload.mode,
+                    "year": payload.year,
+                    "shift": payload.shift,
+                    "subject": payload.subject,
+                    "chapter": payload.chapter,
+                    "total_questions": len(payload.items),
+                    "attempted": attempted,
+                    "correct": correct,
+                    "incorrect": incorrect,
+                    "total_score": total_score,
+                    "duration_seconds": payload.duration_seconds,
+                    "details_json": [r.model_dump() for r in results],
+                }
+                insert_res = (
+                    client.table("test_attempts").insert(attempt_row).execute()
+                )
+                if insert_res.data:
+                    attempt_id = str(insert_res.data[0]["id"])
+            except Exception as exc:
+                # Gracefully degrade if 002_core_student_features.sql is not applied yet.
+                logger.warning("Failed to persist test_attempt: %s", exc)
+
         return GradeBatchResponse(
             total_questions=len(payload.items),
             attempted=attempted,
             correct=correct,
             incorrect=incorrect,
             total_score=total_score,
+            attempt_id=attempt_id,
             results=results,
         )
     except HTTPException:
