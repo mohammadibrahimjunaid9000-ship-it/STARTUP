@@ -19,10 +19,25 @@ router = APIRouter(tags=["custom_tests"])
 logger = logging.getLogger(__name__)
 
 PUBLIC_QUESTION_COLUMNS = (
-    "id, exam, year, shift, subject, chapter, topic, "
+    "id, exam, year, shift, subject, chapter, topic, difficulty, "
     "question_type, question_latex, options_json, hint, video_url"
 )
 QUESTION_BATCH_SIZE = 200
+
+# Official (total_minutes, standard_questions_per_paper) used for legit proportional timing
+EXAM_TIMING_BASE: dict[str, tuple[int, int]] = {
+    "TG_EAMCET": (180, 160),
+    "AP_EAMCET": (180, 160),
+    "JEE_MAIN": (180, 75),
+    "NEET": (200, 200),
+    "JEE_ADVANCED": (180, 54),
+}
+
+
+def compute_legit_duration_minutes(exam: str, question_count: int) -> int:
+    """Compute proportional exam duration in minutes from official exam pacing."""
+    total_mins, total_qs = EXAM_TIMING_BASE.get(exam.strip().upper(), (180, 90))
+    return max(1, round(question_count * (total_mins / total_qs)))
 
 
 class AssembleCustomTestRequest(BaseModel):
@@ -33,9 +48,13 @@ class AssembleCustomTestRequest(BaseModel):
     exam: str = Field(..., min_length=1)
     subjects: list[str] = Field(default_factory=list)
     chapters: list[str] = Field(default_factory=list)
+    years: list[int] = Field(default_factory=list)
+    difficulties: list[str] = Field(default_factory=list)
     question_count: int = Field(..., ge=1, le=160)
-    attempt_filter: Literal["all", "unattempted", "incorrect_only"] = "all"
-    duration_minutes: int = Field(..., ge=1)
+    attempt_filter: Literal[
+        "all", "attempted", "unattempted", "incorrect_only"
+    ] = "all"
+    duration_minutes: int | None = Field(default=None, ge=1)
     org_id: str | None = None
     batch_id: str | None = None
 
@@ -141,6 +160,10 @@ def assemble_custom_test(
     exam = payload.exam.strip()
     subjects = [s.strip() for s in payload.subjects if s and s.strip()]
     chapters = [c.strip() for c in payload.chapters if c and c.strip()]
+    years = sorted({int(y) for y in payload.years if y is not None})
+    difficulties = [
+        d.strip().capitalize() for d in payload.difficulties if d and d.strip()
+    ]
 
     try:
         client = get_supabase_client()
@@ -157,6 +180,10 @@ def assemble_custom_test(
                 query = query.in_("subject", subjects)
             if chapters:
                 query = query.in_("chapter", chapters)
+            if years:
+                query = query.in_("year", years)
+            if difficulties:
+                query = query.in_("difficulty", difficulties)
 
             res = query.range(start, start + PAGE_SIZE - 1).execute()
             batch = res.data or []
@@ -165,11 +192,17 @@ def assemble_custom_test(
                 break
             start += PAGE_SIZE
 
-        if payload.attempt_filter in ("unattempted", "incorrect_only"):
+        if payload.attempt_filter in ("attempted", "unattempted", "incorrect_only"):
             attempted_ids, incorrect_ids = _extract_attempt_sets(
                 client, student_id, exam
             )
-            if payload.attempt_filter == "unattempted":
+            if payload.attempt_filter == "attempted":
+                candidates = [
+                    row
+                    for row in candidates
+                    if str(row["id"]) in attempted_ids
+                ]
+            elif payload.attempt_filter == "unattempted":
                 candidates = [
                     row
                     for row in candidates
@@ -192,13 +225,24 @@ def assemble_custom_test(
         sampled = random.sample(candidates, sample_size)
         ordered_ids = [str(row["id"]) for row in sampled]
         questions = [row_to_question_public(row) for row in sampled]
+        recommended_duration = compute_legit_duration_minutes(
+            exam, len(ordered_ids)
+        )
+        effective_duration = (
+            payload.duration_minutes
+            if payload.duration_minutes is not None
+            else recommended_duration
+        )
 
         config_json: dict[str, Any] = {
             "subjects": subjects,
             "chapters": chapters,
+            "years": years,
+            "difficulties": difficulties,
             "question_count": payload.question_count,
             "actual_question_count": len(ordered_ids),
             "attempt_filter": payload.attempt_filter,
+            "recommended_duration_minutes": recommended_duration,
         }
 
         test_id: str | None = None
@@ -214,7 +258,7 @@ def assemble_custom_test(
                 "exam": exam,
                 "config_json": config_json,
                 "question_ids": ordered_ids,
-                "duration_minutes": payload.duration_minutes,
+                "duration_minutes": effective_duration,
             }
             inserted = (
                 client.table("custom_tests").insert(insert_payload).execute()
@@ -239,7 +283,7 @@ def assemble_custom_test(
             exam=exam,
             config_json=config_json,
             question_ids=ordered_ids,
-            duration_minutes=payload.duration_minutes,
+            duration_minutes=effective_duration,
             created_at=created_at,
             questions=questions,
         )
