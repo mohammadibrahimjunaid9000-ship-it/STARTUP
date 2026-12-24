@@ -175,6 +175,7 @@ def assemble_custom_test(
                 client.table("questions")
                 .select(PUBLIC_QUESTION_COLUMNS)
                 .eq("exam", exam)
+                .eq("is_verified", True)
             )
             if subjects:
                 query = query.in_("subject", subjects)

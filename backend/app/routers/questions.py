@@ -99,6 +99,7 @@ def get_exam_filters(
                 client.table("questions")
                 .select("year, shift, subject, chapter")
                 .eq("exam", exam)
+                .eq("is_verified", True)
                 .range(start, start + PAGE_SIZE - 1)
                 .execute()
             )
@@ -181,6 +182,7 @@ def list_questions(
                 count="exact",
             )
             .eq("exam", exam)
+            .eq("is_verified", True)
         )
 
         if subject:
