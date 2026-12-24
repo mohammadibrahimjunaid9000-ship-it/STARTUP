@@ -2,14 +2,27 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowLeft, BookOpen, Timer } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookOpen,
+  Brain,
+  SlidersHorizontal,
+  Timer,
+} from "lucide-react";
+import { CustomTestBuilder } from "@/components/exam/CustomTestBuilder";
+import { DoubtQueueView } from "@/components/exam/DoubtQueueView";
 import { MockTestMode } from "@/components/exam/MockTestMode";
 import { PracticeMode } from "@/components/exam/PracticeMode";
 import { fetchExamFilters } from "@/lib/api";
 import { EXAM_CONFIGS } from "@/lib/examConfig";
-import type { ExamCode, FilterMetadataResponse } from "@/types/exam";
+import type {
+  CustomTestDetailResponse,
+  ExamCode,
+  FilterMetadataResponse,
+} from "@/types/exam";
 
-type ActiveMode = "practice" | "mock";
+type ActiveMode = "practice" | "mock" | "custom" | "doubt";
 
 interface ExamWorkspaceProps {
   examCode: ExamCode;
@@ -18,6 +31,8 @@ interface ExamWorkspaceProps {
 export function ExamWorkspace({ examCode }: ExamWorkspaceProps) {
   const config = EXAM_CONFIGS[examCode];
   const [mode, setMode] = useState<ActiveMode>("practice");
+  const [activeCustomTest, setActiveCustomTest] =
+    useState<CustomTestDetailResponse | null>(null);
   const [filters, setFilters] = useState<FilterMetadataResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -91,39 +106,76 @@ export function ExamWorkspace({ examCode }: ExamWorkspaceProps) {
           </p>
         </div>
 
-        {/* Sharp Mode Tabs */}
+        {/* Sharp 4-Tab Mode Switcher */}
         <div
           role="tablist"
           aria-label="Exam Mode"
-          className="grid grid-cols-2 border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 self-start md:self-auto"
+          className="grid grid-cols-2 sm:grid-cols-4 border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 self-start md:self-auto"
         >
           <button
             type="button"
             role="tab"
             aria-selected={mode === "practice"}
-            onClick={() => setMode("practice")}
-            className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-mono uppercase tracking-wider transition-colors cursor-pointer ${
+            onClick={() => {
+              setActiveCustomTest(null);
+              setMode("practice");
+            }}
+            className={`inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-xs font-mono uppercase tracking-wider transition-colors cursor-pointer ${
               mode === "practice"
                 ? "bg-neutral-900 text-neutral-50 dark:bg-neutral-100 dark:text-neutral-950 font-semibold"
                 : "text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
             }`}
           >
             <BookOpen className="w-3.5 h-3.5" />
-            Chapter-wise Practice
+            Practice
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={mode === "mock"}
-            onClick={() => setMode("mock")}
-            className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-mono uppercase tracking-wider border-l border-neutral-300 dark:border-neutral-700 transition-colors cursor-pointer ${
+            onClick={() => {
+              setActiveCustomTest(null);
+              setMode("mock");
+            }}
+            className={`inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-xs font-mono uppercase tracking-wider border-l border-neutral-300 dark:border-neutral-700 transition-colors cursor-pointer ${
               mode === "mock"
                 ? "bg-neutral-900 text-neutral-50 dark:bg-neutral-100 dark:text-neutral-950 font-semibold"
                 : "text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
             }`}
           >
             <Timer className="w-3.5 h-3.5" />
-            Full Shift Mock Test
+            Shift Mock
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "custom"}
+            onClick={() => setMode("custom")}
+            className={`inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-xs font-mono uppercase tracking-wider border-t sm:border-t-0 sm:border-l border-neutral-300 dark:border-neutral-700 transition-colors cursor-pointer ${
+              mode === "custom"
+                ? "bg-neutral-900 text-neutral-50 dark:bg-neutral-100 dark:text-neutral-950 font-semibold"
+                : "text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Custom Mock
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "doubt"}
+            onClick={() => {
+              setActiveCustomTest(null);
+              setMode("doubt");
+            }}
+            className={`inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-xs font-mono uppercase tracking-wider border-t sm:border-t-0 border-l border-neutral-300 dark:border-neutral-700 transition-colors cursor-pointer ${
+              mode === "doubt"
+                ? "bg-neutral-900 text-neutral-50 dark:bg-neutral-100 dark:text-neutral-950 font-semibold"
+                : "text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            }`}
+          >
+            <Brain className="w-3.5 h-3.5" />
+            Doubt Queue
           </button>
         </div>
       </header>
@@ -156,7 +208,7 @@ export function ExamWorkspace({ examCode }: ExamWorkspaceProps) {
             markingDetail={config.markingDetail}
             filters={filters}
           />
-        ) : (
+        ) : mode === "mock" ? (
           <MockTestMode
             exam={config.code}
             examLabel={config.label}
@@ -165,6 +217,30 @@ export function ExamWorkspace({ examCode }: ExamWorkspaceProps) {
             durationMinutes={config.durationMinutes}
             fullTestTarget={config.fullTestTarget}
           />
+        ) : mode === "custom" ? (
+          activeCustomTest ? (
+            <MockTestMode
+              key={activeCustomTest.id ?? activeCustomTest.title}
+              exam={activeCustomTest.exam}
+              examLabel={activeCustomTest.title}
+              markingDetail={
+                EXAM_CONFIGS[activeCustomTest.exam]?.markingDetail ??
+                config.markingDetail
+              }
+              filters={filters}
+              durationMinutes={activeCustomTest.duration_minutes}
+              initialCustomTest={activeCustomTest}
+              onExitCustomTest={() => setActiveCustomTest(null)}
+            />
+          ) : (
+            <CustomTestBuilder
+              exam={config.code}
+              filters={filters}
+              onLaunchCustomTest={(test) => setActiveCustomTest(test)}
+            />
+          )
+        ) : (
+          <DoubtQueueView exam={config.code} filters={filters} />
         )
       ) : null}
     </main>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  BookmarkPlus,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -12,7 +13,13 @@ import {
   XCircle,
 } from "lucide-react";
 import { MathText } from "@/components/MathText";
-import { fetchQuestionHint, fetchQuestions, gradeSubmission } from "@/lib/api";
+import {
+  addToDoubtQueue,
+  fetchQuestionHint,
+  fetchQuestions,
+  gradeSubmission,
+} from "@/lib/api";
+import { getOrCreateStudentId } from "@/lib/student";
 import type {
   ExamCode,
   FilterMetadataResponse,
@@ -67,6 +74,10 @@ export function PracticeMode({
 
   const [hints, setHints] = useState<Record<string, string | null>>({});
   const [loadingHintId, setLoadingHintId] = useState<string | null>(null);
+  const [studentId] = useState<string>(() => getOrCreateStudentId());
+  const [doubtState, setDoubtState] = useState<
+    Record<string, "saving" | "saved" | "error">
+  >({});
 
   const handleSubjectChange = (subject: string) => {
     setSelectedSubject(subject);
@@ -137,6 +148,8 @@ export function PracticeMode({
     try {
       const res = await gradeSubmission({
         exam,
+        student_id: studentId,
+        mode: "practice",
         items: [{ question_id: q.id, selected_option: selected }],
       });
       const result = res.results[0];
@@ -168,6 +181,23 @@ export function PracticeMode({
       setError(err instanceof Error ? err.message : "Failed to fetch hint.");
     } finally {
       setLoadingHintId(null);
+    }
+  };
+
+  const handleSaveDoubt = async (q: QuestionPublic) => {
+    setDoubtState((prev) => ({ ...prev, [q.id]: "saving" }));
+    try {
+      await addToDoubtQueue({
+        student_id: studentId,
+        question_id: q.id,
+        exam,
+        subject: q.subject,
+        chapter: q.chapter,
+        source: "pyq_practice",
+      });
+      setDoubtState((prev) => ({ ...prev, [q.id]: "saved" }));
+    } catch {
+      setDoubtState((prev) => ({ ...prev, [q.id]: "error" }));
     }
   };
 
@@ -530,6 +560,28 @@ export function PracticeMode({
                             : hintVisible
                               ? "Hide Hint"
                               : "Hint"}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={doubtState[q.id] === "saving"}
+                          onClick={() => void handleSaveDoubt(q)}
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-mono uppercase tracking-wider border transition-colors rounded-none cursor-pointer disabled:opacity-50 ${
+                            doubtState[q.id] === "saved"
+                              ? "border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                              : doubtState[q.id] === "error"
+                                ? "border-red-600/40 bg-red-500/10 text-red-700 dark:text-red-300"
+                                : "border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                          }`}
+                        >
+                          <BookmarkPlus className="w-3.5 h-3.5" />
+                          {doubtState[q.id] === "saving"
+                            ? "Saving..."
+                            : doubtState[q.id] === "saved"
+                              ? "Saved to Doubt Queue"
+                              : doubtState[q.id] === "error"
+                                ? "Retry Save Doubt"
+                                : "Save to Doubt Queue"}
                         </button>
                       </div>
 

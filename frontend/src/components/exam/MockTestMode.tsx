@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bookmark,
+  BookmarkPlus,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -15,8 +16,10 @@ import {
   XCircle,
 } from "lucide-react";
 import { MathText } from "@/components/MathText";
-import { fetchQuestions, gradeSubmission } from "@/lib/api";
+import { addToDoubtQueue, fetchQuestions, gradeSubmission } from "@/lib/api";
+import { getOrCreateStudentId } from "@/lib/student";
 import type {
+  CustomTestDetailResponse,
   ExamCode,
   FilterMetadataResponse,
   GradeBatchResponse,
@@ -30,6 +33,8 @@ interface MockTestModeProps {
   filters: FilterMetadataResponse;
   durationMinutes?: number;
   fullTestTarget?: number | null;
+  initialCustomTest?: CustomTestDetailResponse | null;
+  onExitCustomTest?: () => void;
 }
 
 type TestPhase = "lobby" | "active" | "submitted";
@@ -49,7 +54,13 @@ export function MockTestMode({
   filters,
   durationMinutes = 180,
   fullTestTarget = null,
+  initialCustomTest = null,
+  onExitCustomTest,
 }: MockTestModeProps) {
+  const [studentId] = useState<string>(() => getOrCreateStudentId());
+  const effectiveDuration = initialCustomTest?.duration_minutes ?? durationMinutes;
+  const activeExam = initialCustomTest?.exam ?? exam;
+
   const availableYears = useMemo(
     () =>
       filters.years.filter(
@@ -69,12 +80,21 @@ export function MockTestMode({
     () => filters.shifts_by_year[availableYears[0] ?? 0]?.[0] ?? ""
   );
 
-  const [phase, setPhase] = useState<TestPhase>("lobby");
-  const [questions, setQuestions] = useState<QuestionPublic[]>([]);
+  const [phase, setPhase] = useState<TestPhase>(() =>
+    initialCustomTest ? "active" : "lobby"
+  );
+  const [questions, setQuestions] = useState<QuestionPublic[]>(
+    () => initialCustomTest?.questions ?? []
+  );
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [markedIds, setMarkedIds] = useState<Record<string, boolean>>({});
-  const [secondsLeft, setSecondsLeft] = useState<number>(durationMinutes * 60);
+  const [secondsLeft, setSecondsLeft] = useState<number>(
+    effectiveDuration * 60
+  );
+  const [doubtState, setDoubtState] = useState<
+    Record<string, "saving" | "saved" | "error">
+  >({});
 
   const [loading, setLoading] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -119,13 +139,36 @@ export function MockTestMode({
     }
   };
 
+  const handleSaveDoubt = async (q: QuestionPublic) => {
+    setDoubtState((prev) => ({ ...prev, [q.id]: "saving" }));
+    try {
+      await addToDoubtQueue({
+        student_id: studentId,
+        question_id: q.id,
+        exam: q.exam ?? activeExam,
+        subject: q.subject,
+        chapter: q.chapter,
+        source: "mock_test",
+      });
+      setDoubtState((prev) => ({ ...prev, [q.id]: "saved" }));
+    } catch {
+      setDoubtState((prev) => ({ ...prev, [q.id]: "error" }));
+    }
+  };
+
   const handleSubmitTest = useCallback(async () => {
     if (submitting || questions.length === 0) return;
     setSubmitting(true);
     setError(null);
     try {
+      const elapsedSeconds = Math.max(0, effectiveDuration * 60 - secondsLeft);
       const payload = {
-        exam,
+        exam: activeExam,
+        student_id: studentId,
+        mode: initialCustomTest ? "custom_mock" : "mock",
+        year: initialCustomTest ? null : selectedYear || null,
+        shift: initialCustomTest ? null : selectedShift || null,
+        duration_seconds: elapsedSeconds,
         items: questions.map((q) => ({
           question_id: q.id,
           selected_option: answers[q.id] ?? "",
@@ -141,7 +184,18 @@ export function MockTestMode({
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, questions, exam, answers]);
+  }, [
+    submitting,
+    questions,
+    activeExam,
+    studentId,
+    initialCustomTest,
+    selectedYear,
+    selectedShift,
+    effectiveDuration,
+    secondsLeft,
+    answers,
+  ]);
 
   const submitRef = useRef(handleSubmitTest);
   useEffect(() => {
@@ -165,6 +219,10 @@ export function MockTestMode({
   }, [phase]);
 
   const handleReset = () => {
+    if (initialCustomTest && onExitCustomTest) {
+      onExitCustomTest();
+      return;
+    }
     setPhase("lobby");
     setQuestions([]);
     setAnswers({});
@@ -432,6 +490,29 @@ export function MockTestMode({
                   <span className="text-emerald-700 dark:text-emerald-400">
                     Correct Answer: <strong>{item.correct_option}</strong>
                   </span>
+                  {q && (
+                    <button
+                      type="button"
+                      disabled={doubtState[q.id] === "saving"}
+                      onClick={() => void handleSaveDoubt(q)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 border text-[11px] font-mono uppercase tracking-wider cursor-pointer disabled:opacity-50 ${
+                        doubtState[q.id] === "saved"
+                          ? "border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : doubtState[q.id] === "error"
+                            ? "border-red-600/40 bg-red-500/10 text-red-700 dark:text-red-300"
+                            : "border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                      }`}
+                    >
+                      <BookmarkPlus className="w-3 h-3" />
+                      {doubtState[q.id] === "saving"
+                        ? "Saving..."
+                        : doubtState[q.id] === "saved"
+                          ? "Saved to Doubt Queue"
+                          : doubtState[q.id] === "error"
+                            ? "Retry Doubt"
+                            : "Save to Doubt Queue"}
+                    </button>
+                  )}
                   {item.video_url && (
                     <a
                       href={item.video_url}
@@ -652,6 +733,30 @@ export function MockTestMode({
                   <Bookmark className="w-3.5 h-3.5" />
                   {isMarked ? "Unmark" : "Mark for Review"}
                 </button>
+
+                {currentQuestion && (
+                  <button
+                    type="button"
+                    disabled={doubtState[currentQuestion.id] === "saving"}
+                    onClick={() => void handleSaveDoubt(currentQuestion)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono uppercase tracking-wider border cursor-pointer disabled:opacity-50 ${
+                      doubtState[currentQuestion.id] === "saved"
+                        ? "border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        : doubtState[currentQuestion.id] === "error"
+                          ? "border-red-600/40 bg-red-500/10 text-red-700 dark:text-red-300"
+                          : "border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                    }`}
+                  >
+                    <BookmarkPlus className="w-3.5 h-3.5" />
+                    {doubtState[currentQuestion.id] === "saving"
+                      ? "Saving..."
+                      : doubtState[currentQuestion.id] === "saved"
+                        ? "Saved to Doubt Queue"
+                        : doubtState[currentQuestion.id] === "error"
+                          ? "Retry Doubt"
+                          : "Save to Doubt Queue"}
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
