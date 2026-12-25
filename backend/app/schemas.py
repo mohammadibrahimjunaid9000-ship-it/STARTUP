@@ -43,6 +43,7 @@ class QuestionPublic(BaseModel):
     question_type: str
     question_latex: str
     options_json: dict[str, str] | None = None
+    image_url: str | None = None
     has_hint: bool
     has_video: bool
 

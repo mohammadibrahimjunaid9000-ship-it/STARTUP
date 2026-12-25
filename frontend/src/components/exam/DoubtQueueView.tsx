@@ -345,6 +345,16 @@ export function DoubtQueueView({ exam, filters }: DoubtQueueViewProps) {
                     <div className="text-sm text-neutral-900 dark:text-neutral-100 leading-relaxed">
                       <MathText text={q.question_latex} />
                     </div>
+                    {q.image_url && (
+                      <div className="border border-neutral-200 dark:border-neutral-800 bg-white p-2 inline-block max-w-full">
+                        <img
+                          src={q.image_url}
+                          alt="Question diagram"
+                          className="max-h-72 w-auto object-contain"
+                          loading="lazy"
+                        />
+                      </div>
+                    )}
                     {optionEntries.length > 0 && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {optionEntries.map(([key, val]) => (

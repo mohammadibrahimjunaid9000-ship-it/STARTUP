@@ -16,7 +16,7 @@ router = APIRouter(tags=["bookmarks"])
 
 PUBLIC_QUESTION_COLUMNS = (
     "id, exam, year, shift, subject, chapter, topic, "
-    "question_type, question_latex, options_json, hint, video_url"
+    "question_type, question_latex, options_json, image_url, hint, video_url"
 )
 
 

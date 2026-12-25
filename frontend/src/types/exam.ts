@@ -37,6 +37,7 @@ export interface QuestionPublic {
   question_type: string;
   question_latex: string;
   options_json: Record<string, string> | null;
+  image_url?: string | null;
   has_hint: boolean;
   has_video: boolean;
 }

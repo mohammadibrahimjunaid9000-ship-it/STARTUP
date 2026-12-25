@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 PUBLIC_QUESTION_COLUMNS = (
     "id, exam, year, shift, subject, chapter, topic, difficulty, "
-    "question_type, question_latex, options_json, hint, video_url"
+    "question_type, question_latex, options_json, image_url, hint, video_url"
 )
 QUESTION_BATCH_SIZE = 200
 

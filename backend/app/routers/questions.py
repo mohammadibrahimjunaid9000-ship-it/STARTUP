@@ -49,6 +49,7 @@ def row_to_question_public(row: dict[str, Any]) -> QuestionPublic:
         question_type=row["question_type"],
         question_latex=row["question_latex"],
         options_json=row.get("options_json"),
+        image_url=row.get("image_url"),
         has_hint=bool(row.get("hint")),
         has_video=bool(row.get("video_url")),
     )
@@ -178,7 +179,7 @@ def list_questions(
             client.table("questions")
             .select(
                 "id, exam, year, shift, subject, chapter, topic, "
-                "question_type, question_latex, options_json, hint, video_url",
+                "question_type, question_latex, options_json, image_url, hint, video_url",
                 count="exact",
             )
             .eq("exam", exam)

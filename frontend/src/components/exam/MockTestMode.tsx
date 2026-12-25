@@ -477,8 +477,20 @@ export function MockTestMode({
                 </div>
 
                 {q && (
-                  <div className="text-sm text-neutral-900 dark:text-neutral-100">
-                    <MathText text={q.question_latex} />
+                  <div className="space-y-2">
+                    <div className="text-sm text-neutral-900 dark:text-neutral-100">
+                      <MathText text={q.question_latex} />
+                    </div>
+                    {q.image_url && (
+                      <div className="border border-neutral-200 dark:border-neutral-800 bg-white p-2 inline-block max-w-full">
+                        <img
+                          src={q.image_url}
+                          alt="Question diagram"
+                          className="max-h-72 w-auto object-contain"
+                          loading="lazy"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -637,8 +649,18 @@ export function MockTestMode({
               )}
             </div>
 
-            <div className="text-sm sm:text-[15px] text-neutral-900 dark:text-neutral-100 min-h-[80px]">
+            <div className="text-sm sm:text-[15px] text-neutral-900 dark:text-neutral-100 min-h-[80px] space-y-3">
               <MathText text={currentQuestion.question_latex} />
+              {currentQuestion.image_url && (
+                <div className="border border-neutral-200 dark:border-neutral-800 bg-white p-2 inline-block max-w-full">
+                  <img
+                    src={currentQuestion.image_url}
+                    alt="Question diagram"
+                    className="max-h-80 w-auto object-contain"
+                    loading="lazy"
+                  />
+                </div>
+              )}
             </div>
 
             {isNumerical ? (

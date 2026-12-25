@@ -448,8 +448,18 @@ export function PracticeMode({
                     </div>
 
                     {/* Question Stem */}
-                    <div className="text-sm sm:text-[15px] text-neutral-900 dark:text-neutral-100">
+                    <div className="text-sm sm:text-[15px] text-neutral-900 dark:text-neutral-100 space-y-3">
                       <MathText text={q.question_latex} />
+                      {q.image_url && (
+                        <div className="border border-neutral-200 dark:border-neutral-800 bg-white p-2 inline-block max-w-full">
+                          <img
+                            src={q.image_url}
+                            alt="Question diagram"
+                            className="max-h-80 w-auto object-contain"
+                            loading="lazy"
+                          />
+                        </div>
+                      )}
                     </div>
 
                     {/* Options or Numerical Input */}
